@@ -819,7 +819,7 @@ def _command_script_path(command: str) -> str:
     if path == parts[0] and not any(c in path for c in "/\\~"):
         from agent.secret_scope import is_multiplex_active
         from hermes_platform.resolver import LookupContext, locate_command
-        from tools.environments.local import build_subprocess_env
+        from terminal_backends.local import build_subprocess_env
 
         env = build_subprocess_env(scrub_secrets=is_multiplex_active())
         resolved = locate_command(path, LookupContext(path=os.pathsep.join(os.get_exec_path(env))))
