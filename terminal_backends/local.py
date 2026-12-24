@@ -409,14 +409,15 @@ def _scrubbed_env(parts, plugin_strip: frozenset, fix_path) -> dict:
 def _sanitize_subprocess_env(base_env: dict | None, extra_env: dict | None = None) -> dict:
     """Filter Hermes-managed secrets from a subprocess environment (background/PTY
     spawn path, search workers, computer-use driver, user-script runners)."""
-    return _scrubbed_env([(base_env or {}, False), (extra_env or {}, True)],
+    env = _scrubbed_env([(base_env or {}, False), (extra_env or {}, True)],
                          _plugin_terminal_env_strip_keys(), lambda p: p)
+    _strip_activated_site_packages(env)
+    return env
 
 
 def _terminal_env(env: dict) -> dict:
     """*env* with the user's tools first on PATH (``_user_tools_first``), for background commands,
     stamped as a turn's child like a foreground command (:func:`_make_run_env`)."""
-    _strip_activated_site_packages(env)
     path_key = _path_env_key(env)
     if path_key is not None:
         env[path_key] = _user_tools_first(env[path_key])

@@ -13,7 +13,8 @@ import sys
 from pathlib import Path
 
 from hermes_constants import profile_layout_root
-from pm.environments import activated_site_packages
+from pm.environments import site_packages
+from pm.environments_adopt import running_environment
 from terminal_backends.local_env_policy import _ACTIVE_VENV_MARKER_VARS
 
 _IS_WINDOWS = platform.system() == "Windows"
@@ -124,7 +125,6 @@ def _get_hermes_site_packages(env: dict) -> list[Path]:
 
     runtime_venv = _validated_runtime_venv(env)
     if runtime_venv is not None:
-        from pm.environments import site_packages
         runtime_site_packages = site_packages(runtime_venv)
         if not any(_same_path(runtime_site_packages, existing) for existing in result):
             result.append(runtime_site_packages)
@@ -158,8 +158,8 @@ def _strip_hermes_owned_pythonpath(env: dict) -> None:
 
 def _strip_activated_site_packages(env: dict) -> None:
     pp = env.get("PYTHONPATH")
-    if pp and (activated := activated_site_packages()) is not None:
-        _strip_pythonpath_entries(env, pp, [activated])
+    if pp and (running := running_environment(_state()._hermes_repo_root)) is not None:
+        _strip_pythonpath_entries(env, pp, [site_packages(running)])
 
 
 def _strip_pythonpath_entries(env: dict, pp: str, owned_paths: list[Path]) -> None:
