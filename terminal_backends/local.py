@@ -45,7 +45,8 @@ from terminal_backends.local_env_policy import (
     DASHBOARD_LAUNCH_LOGIN_ENV, DEPLOYMENT_STAMP_ENV, strip_profile_gate_env, strip_supervised_process_identity)
 from terminal_backends.plugin_secret_env import plugin_secret_env
 from terminal_backends.local_pythonpath import (
-    _build_hermes_repo_root_aliases, _strip_hermes_owned_pythonpath_and_runtime_markers)
+    _build_hermes_repo_root_aliases, _strip_activated_site_packages,
+    _strip_hermes_owned_pythonpath_and_runtime_markers)
 from terminal_backends.environment_session_env import (
     _secret_fd_token, _secret_gen_token, _secret_restore_token, _secret_src_token)
 from terminal_backends.local_secret_handoff import SecretHandoff, profile_secret_names
@@ -415,6 +416,7 @@ def _sanitize_subprocess_env(base_env: dict | None, extra_env: dict | None = Non
 def _terminal_env(env: dict) -> dict:
     """*env* with the user's tools first on PATH (``_user_tools_first``), for background commands,
     stamped as a turn's child like a foreground command (:func:`_make_run_env`)."""
+    _strip_activated_site_packages(env)
     path_key = _path_env_key(env)
     if path_key is not None:
         env[path_key] = _user_tools_first(env[path_key])
@@ -995,6 +997,7 @@ def _make_run_env(env: dict) -> dict:
         _plugin_terminal_env_strip_keys(),
         lambda p: _user_tools_first(_append_missing_sane_path_entries(p)),
     )
+    _strip_activated_site_packages(run_env)
     # While this profile's Bot Desktop is running, its DISPLAY/XAUTHORITY/DBUS ride along so GUI
     # apps the agent launches from the terminal open on the Bot Screen the user is watching, not
     # on the user's own seat (#125830). host_published_env() is the pure read (no activity stamp — a
