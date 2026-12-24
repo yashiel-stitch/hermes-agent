@@ -701,20 +701,12 @@ def _publication_may_expose_plugin_code(project_root: Path) -> bool:
         return True
 
 
-_activated_site_packages: Path | None = None
-
-
-def activated_site_packages() -> Path | None:
-    return _activated_site_packages
-
-
 def activate_dependencies(project_root: Path) -> None:
     """Select the committed tree at process boot, before third-party imports.
 
     A process with no extension selection keeps its original launch contract.
     Already-running processes are never switched after a dependency install.
     """
-    global _activated_site_packages
     import sys
 
     state = install_state_dir(project_root)
@@ -771,7 +763,6 @@ def activate_dependencies(project_root: Path) -> None:
     sys.path[:] = [str(project_root.resolve()), str(selected),
                    *[entry for entry in sys.path if Path(entry).resolve() != selected.resolve()]]
     os.environ["PYTHONPATH"] = os.pathsep.join([str(project_root.resolve()), str(selected)])
-    _activated_site_packages = selected
     os.environ.pop("VIRTUAL_ENV", None)
     # The venv's own `hermes`/`hermes-acp` console scripts are editable installs bound to
     # the build-time source snapshot, not this checkout (#124627): a child that resolves

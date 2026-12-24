@@ -589,34 +589,44 @@ def test_pythonpath_descendants_are_not_owned():
 
 
 @pytest.mark.usefixtures("child_env")
-def test_terminal_pythonpath_strips_boot_generation_after_new_commit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("adopt", [False, True], ids=["boot", "adopted"])
+def test_terminal_pythonpath_strips_boot_generation_after_new_commit(tmp_path, monkeypatch, adopt):
     from pm import environments
+    from pm import environments_adopt
 
-    boot_venv = tmp_path / "generation-a" / "venv"
-    boot_site = environments.site_packages(boot_venv)
-    boot_site.mkdir(parents=True)
-    committed_venv = tmp_path / "generation-b" / "venv"
-    facts = tmp_path / "facts.json"
-    monkeypatch.setattr(environments, "install_state_dir", lambda root: tmp_path / "install")
-    monkeypatch.setattr(environments, "payload_venv", lambda root: boot_venv)
-    monkeypatch.setattr(environments, "runtime_facts_path", lambda root: facts)
-    monkeypatch.setattr(environments, "selected_venv", lambda root: committed_venv)
-    monkeypatch.setattr(environments, "_activated_site_packages", None, raising=False)
+    root = local._hermes_repo_root
+    monkeypatch.setattr(environments, "installs_root", lambda: tmp_path)
+    monkeypatch.setattr(environments_adopt, "_adopted_from", [])
     monkeypatch.setattr(local, "_in_venv", False)
     monkeypatch.setattr(local, "_hermes_site_packages", None)
-    with monkeypatch.context() as activation, patch.dict(os.environ):
-        activation.setattr(sys, "path", list(sys.path))
-        environments.activate_dependencies(local._hermes_repo_root)
-        activated_path = os.environ["PYTHONPATH"]
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    facts = environments.runtime_facts_path(root)
+    boot, next_venv, later = (facts.parent / "environments" / name / "venv" for name in "abc")
+    for venv in (boot, next_venv, later):
+        environments.site_packages(venv).mkdir(parents=True)
+        (venv / "pyvenv.cfg").write_text(f"version = {sys.version.split()[0]}\n", encoding="utf-8")
 
-    facts.touch()
-    user_path = os.pathsep.join(("/user/lib", "", " relative/lib "))
-    source = {"PYTHONPATH": os.pathsep.join((activated_path, user_path))}
-    shared = source.copy()
-    pp._strip_hermes_owned_pythonpath(shared)
-    assert shared["PYTHONPATH"] == os.pathsep.join((str(boot_site), user_path))
-    assert local._make_run_env(source)["PYTHONPATH"] == user_path
-    assert local._terminal_env(local._sanitize_subprocess_env(source))["PYTHONPATH"] == user_path
+    def select(venv):
+        facts.write_text(json.dumps({"packages": {"venv": {"environment": str(venv)}}}), encoding="utf-8")
+
+    with patch.dict(os.environ):
+        select(boot)
+        environments.activate_dependencies(root)
+        select(next_venv)
+        if adopt:
+            assert environments_adopt.adopt_selected(root)
+            select(later)
+        running_site = environments.site_packages(next_venv if adopt else boot)
+        assert str(running_site) in sys.path
+
+        user_path = os.pathsep.join(("/user/lib", "", " relative/lib "))
+        source = {"PYTHONPATH": os.pathsep.join((os.environ["PYTHONPATH"], user_path))}
+        shared = source.copy()
+        pp._strip_hermes_owned_pythonpath(shared)
+        assert shared["PYTHONPATH"] == os.pathsep.join((str(running_site), user_path))
+        assert local._make_run_env(source)["PYTHONPATH"] == user_path
+        assert local._terminal_env(local._sanitize_subprocess_env(source))["PYTHONPATH"] == user_path
+        assert local.build_subprocess_env(source)["PYTHONPATH"] == user_path
 
 
 @pytest.mark.platforms("linux", "macos", "windows")
