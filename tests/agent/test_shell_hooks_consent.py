@@ -36,6 +36,47 @@ def _write_hook_script(tmp_path: Path) -> Path:
     return script
 
 
+@pytest.mark.platforms("posix")
+def test_path_command_introspection_matches_execution(tmp_path, monkeypatch):
+    script = tmp_path / "hook-handler"
+    script.write_text("#!/bin/sh\nprintf '{}'\n", encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    command = f"{script.name} --check"
+    spec = shell_hooks.ShellHookSpec(event="on_session_start", command=command)
+
+    assert shell_hooks.run_once(spec, {})["returncode"] == 0
+    assert shell_hooks.script_is_executable(command)
+    shell_hooks.record_approval(spec.event, command)
+    entry = shell_hooks.allowlist_entry_for(spec.event, command)
+    assert entry["command"] == command
+    assert entry["script_mtime_at_approval"] == shell_hooks.script_mtime_iso(str(script))
+    os.utime(script, (script.stat().st_atime, script.stat().st_mtime + 10))
+    assert shell_hooks.script_mtime_iso(command) > entry["script_mtime_at_approval"]
+
+    script.chmod(0o644)
+    assert not shell_hooks.script_is_executable(command)
+    script.unlink()
+    assert not shell_hooks.script_is_executable(command)
+    assert shell_hooks.script_mtime_iso(command) is None
+
+
+@pytest.mark.platforms("posix")
+def test_interpreter_script_stays_relative_to_working_directory(tmp_path, monkeypatch):
+    script = tmp_path / "hook.py"
+    script.write_text("print('{}')\n", encoding="utf-8")
+    script.chmod(0o644)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", "")
+
+    assert shell_hooks.script_is_executable("python hook.py")
+    assert shell_hooks.script_mtime_iso("python hook.py") == shell_hooks.script_mtime_iso(str(script))
+    assert not shell_hooks.script_is_executable("hook.py")
+    script = script.rename(tmp_path / "hook with spaces.py")
+    assert not shell_hooks.script_is_executable(f'"{script}"')
+    assert shell_hooks.script_is_executable(f'python "{script}"')
+
+
 # ── TTY prompt flow ───────────────────────────────────────────────────────
 
 
@@ -248,7 +289,7 @@ class TestAllowlistOps:
         target.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
         target.chmod(0o755)
 
-        shell_hooks._record_approval("on_session_start", "~/hook.sh")
+        shell_hooks.record_approval("on_session_start", "~/hook.sh")
         entry = shell_hooks.allowlist_entry_for(
             "on_session_start", "~/hook.sh",
         )
@@ -259,7 +300,7 @@ class TestAllowlistOps:
     def test_duplicate_approval_replaces_mtime(self, tmp_path):
         """Re-approving the same pair refreshes the approval timestamp."""
         script = _write_hook_script(tmp_path)
-        shell_hooks._record_approval("on_session_start", str(script))
+        shell_hooks.record_approval("on_session_start", str(script))
         original_entry = shell_hooks.allowlist_entry_for(
             "on_session_start", str(script),
         )
@@ -271,7 +312,7 @@ class TestAllowlistOps:
         time.sleep(0.01)
         os.utime(script, None)  # current time
 
-        shell_hooks._record_approval("on_session_start", str(script))
+        shell_hooks.record_approval("on_session_start", str(script))
 
         # Exactly one entry per (event, command).
         approvals = shell_hooks.load_allowlist().get("approvals", [])
@@ -295,7 +336,7 @@ class TestHooksAutoAcceptParsing:
     """
 
     def test_bool_true_accepts(self):
-        assert shell_hooks._resolve_effective_accept(
+        assert shell_hooks.consent._resolve_effective_accept(
             {"hooks_auto_accept": True}, accept_hooks_arg=False,
         ) is True
 
@@ -307,13 +348,13 @@ class TestHooksAutoAcceptParsing:
 
 
     def test_none_rejects(self):
-        assert shell_hooks._resolve_effective_accept(
+        assert shell_hooks.consent._resolve_effective_accept(
             {"hooks_auto_accept": None}, accept_hooks_arg=False,
         ) is False
 
     def test_integer_ignored(self):
         # Only bool and str are honored; anything else (including 1) is False.
-        assert shell_hooks._resolve_effective_accept(
+        assert shell_hooks.consent._resolve_effective_accept(
             {"hooks_auto_accept": 1}, accept_hooks_arg=False,
         ) is False
 
