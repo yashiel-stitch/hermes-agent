@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from hermes_constants import profile_layout_root
+from pm.environments import activated_site_packages
 from terminal_backends.local_env_policy import _ACTIVE_VENV_MARKER_VARS
 
 _IS_WINDOWS = platform.system() == "Windows"
@@ -152,6 +153,16 @@ def _strip_hermes_owned_pythonpath(env: dict) -> None:
     if not pp:
         return
     owned_paths = [*_get_hermes_site_packages(env), *_state()._hermes_repo_root_aliases]
+    _strip_pythonpath_entries(env, pp, owned_paths)
+
+
+def _strip_activated_site_packages(env: dict) -> None:
+    pp = env.get("PYTHONPATH")
+    if pp and (activated := activated_site_packages()) is not None:
+        _strip_pythonpath_entries(env, pp, [activated])
+
+
+def _strip_pythonpath_entries(env: dict, pp: str, owned_paths: list[Path]) -> None:
     entries = pp.split(os.pathsep)
     stripped = [e for e in entries if e and any(_same_path(Path(e), p) for p in owned_paths)]
     kept = [e for e in entries if e not in stripped]
